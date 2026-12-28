@@ -364,6 +364,8 @@
   }
 
   const mirror = document.documentElement.hasAttribute('data-linear-snapshot');
+  const controls = mirror && document.documentElement.hasAttribute('data-driver-controls');
+  let releaseDriver;
   const driverUrl = document.documentElement.dataset.driverUrl;
   const localText = (en, ko) => window.i18n.lang === 'ko' ? ko : en;
 
@@ -377,9 +379,10 @@
     const line = el('div', { class: 'snapshot-line' }, [
       el('strong', null, board.board.name),
       el('span', null, localText('Linear synced ', 'Linear 동기화 ') + timeAgo(new Date(board.board.synced_at * 1000).toISOString())),
-      el('span', null, localText('Read only', '읽기 전용')),
+      el('span', null, controls ? 'Linear board' : localText('Read only', '읽기 전용')),
     ]);
-    if (driverUrl && driverUrl.startsWith('https://')) line.appendChild(el('a', { href: driverUrl, target: '_blank', rel: 'noopener' }, localText('Open driver ↗', '드라이버 열기 ↗')));
+    if (controls) line.appendChild(el('a', { href: '#/driver' }, 'Driver →'));
+    else if (driverUrl && driverUrl.startsWith('https://')) line.appendChild(el('a', { href: driverUrl, target: '_blank', rel: 'noopener' }, localText('Open driver ↗', '드라이버 열기 ↗')));
     const nodes = [line];
     if (live.length) {
       nodes.push(el('div', { class: 'snapshot-workers' }, live.map(([id, worker]) =>
@@ -543,7 +546,7 @@
   const ROUTES = ['board', 'runs', 'stats', 'workflow', 'git', 'chat', 'preview', 'artifacts', 'settings'];
   // Inbox leads the sidebar, but an empty hash still lands on the Board, so
   // it joins the routable set here instead of becoming the ROUTES default.
-  const ALL_ROUTES = mirror ? ['inbox', 'board'] : ['inbox', ...ROUTES];
+  const ALL_ROUTES = mirror ? ['inbox', 'board', ...(controls ? ['driver'] : [])] : ['inbox', ...ROUTES];
   let pmMount = null;
   let pmDirty = false;
 
@@ -1610,6 +1613,7 @@
 
   function updateDocumentTitle() {
     const routeTitles = {
+      driver: 'Driver',
       inbox: t('nav.inbox'),
       board: t('nav.board'),
       runs: t('nav.runs'),
@@ -1650,6 +1654,7 @@
   }
 
   function renderRoute() {
+    if (releaseDriver) { releaseDriver(); releaseDriver = null; }
     const view = document.getElementById('view');
     clearNode(view);
     closeModalImmediate();
@@ -1666,6 +1671,9 @@
       pmDirty = false;
     }
     switch (state.route) {
+      case 'driver':
+        if (controls) releaseDriver = window.mountDriver(view, el, renderMarkdown, () => state.board?.issues[0]?.url.split('/issue/')[0]);
+        break;
       case 'inbox':
         renderInboxPage(view);
         break;
@@ -3744,6 +3752,7 @@
     ];
     if (mirror) {
       const refs = [el('a', { class: 'btn btn-primary btn-sm', href: detail.url, target: '_blank', rel: 'noopener' }, localText('Open in Linear ↗', 'Linear에서 열기 ↗'))];
+      if (controls) refs.push(el('a', { class: 'btn btn-sm', href: '#/driver?ticket=' + encodeURIComponent(detail.request || detail.identifier) }, 'View in Driver'));
       if (detail.request && state.board.issues.some(i => i.identifier === detail.request)) refs.push(el('a', { class: 'btn btn-sm', href: '#/inbox?id=' + encodeURIComponent(detail.request) }, detail.request));
       nodes.push(el('div', { class: 'snapshot-line' }, refs));
       if (detail.attention || liveEntry) nodes.push(el('p', {class: 'inbox-callout'}, liveEntry ? liveEntry.agent_kind + ' · ' + (liveEntry.last_message || '…') : detail.attention.label + ' ' + blockedByIds(detail).join(', ')));
@@ -7367,7 +7376,7 @@
         state.board = null;
         const panel = document.getElementById('snapshot-header');
         if (panel) panel.remove();
-        document.getElementById('view').replaceChildren(el('p', {class: 'banner'}, localText('Live feed unavailable. Retrying…', '연결이 끊어졌습니다. 다시 시도 중…')));
+        if (state.route !== 'driver') document.getElementById('view').replaceChildren(el('p', {class: 'banner'}, localText('Live feed unavailable. Retrying…', '연결이 끊어졌습니다. 다시 시도 중…')));
       }
     } finally {
       updateConnectionIndicator();
@@ -8001,6 +8010,15 @@
     const cmdOpen = document.getElementById('cmd-open');
     if (cmdOpen) cmdOpen.addEventListener('click', openPalette);
     if (mirror) {
+      if (controls) {
+        for (const mobile of [false, true]) {
+          const attr = mobile ? 'data-mobile-route' : 'data-route';
+          const entry = el('a', {class: mobile ? 'mobile-tab' : 'nav-item', [attr]: 'driver', href: '#/driver', 'aria-label': 'Driver'}, [
+            icon('working', 16), el('span', {class: mobile ? 'mobile-tab-label' : 'nav-label'}, 'Driver'),
+          ]);
+          document.querySelector('[' + attr + '="inbox"]').after(entry);
+        }
+      }
       document.querySelectorAll('[data-route],[data-mobile-route]').forEach(n => {
         if (!ALL_ROUTES.includes(n.dataset.route || n.dataset.mobileRoute)) n.style.display = 'none';
       });
