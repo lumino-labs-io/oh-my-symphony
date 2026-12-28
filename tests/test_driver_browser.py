@@ -98,6 +98,10 @@ def test_operator_journey():
                     pr="https://github.com/example/repo/pull/1",
                     github=dict(ci="Failed"),
                 )
+            elif op == "reply":
+                d["messages"].append(
+                    dict(who="Generalist", text="Repair accepted", at=4)
+                )
             elif op == "answer":
                 d["messages"].append(dict(who="Driver", text="Answered", at=3))
             elif op == "retry":
@@ -137,10 +141,10 @@ def test_operator_journey():
         click("Approve design & start work")
         click("Stop all workers")
         page.get_by_text("CI · Failed").wait_for()
-        click("Send reply")
+        click("Ask only (read-only)")
         page.get_by_text("Write a message first.").wait_for()
         page.locator(".driver-page textarea").fill("Why?")
-        click("Send reply")
+        click("Ask only (read-only)")
         page.get_by_text("Answered").wait_for()
         assert posts[-1]["text"] == "Why?"
         for width, font in [(1440, 100), (390, 100), (1440, 200)]:
@@ -151,7 +155,12 @@ def test_operator_journey():
             assert page.evaluate(
                 "document.documentElement.scrollWidth<=innerWidth && [...document.querySelectorAll('.driver-page,.driver-grid')].every(n=>n.scrollWidth<=n.clientWidth)"
             )
-        click("Continue work")
+        assert posts[-1]["op"] == "answer"
+        page.locator(".driver-page textarea").fill("Fix the regression")
+        click("Send instructions & rework")
+        page.get_by_text("Repair accepted").wait_for()
+        assert posts[-1]["op"] == "reply" and posts[-1]["text"] == "Fix the regression"
+        click("Retry current step")
         click("Approve evaluation & merge after CI")
         page.get_by_text("Cancel pending merge").wait_for()
         assert posts[-1]["sha"] == "a" * 40

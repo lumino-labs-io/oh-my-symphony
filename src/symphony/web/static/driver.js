@@ -373,7 +373,15 @@
             add('expand', 'Plan full epic');
           add('refresh_plan', 'Refresh plan');
         } else {
-          if (d.blocked) add('answer', 'Send reply', true);
+          if (d.blocked) {
+            add(
+              'reply',
+              'Send instructions & rework',
+              true,
+              'Return to implementation with these instructions?',
+            );
+            add('answer', 'Ask only (read-only)');
+          }
           if (!d.blocked && d.phase === 'eval' && d.published)
             add(
               'deliver',
@@ -385,12 +393,13 @@
                 d.published +
                 ' into main after CI passes? This may deploy.',
             );
-          add('reply', 'Request changes', false, 'Return to implementation with this feedback?');
+          if (!d.blocked)
+            add('reply', 'Request changes', false, 'Return to implementation with this feedback?');
         }
         if (d.blocked)
           add(
             'retry',
-            d.phase === 'merge' ? 'Retry merge after CI' : 'Continue work',
+            d.phase === 'merge' ? 'Retry merge after CI' : 'Retry current step',
             false,
             d.phase === 'merge' ? 'Retry the approved merge after CI?' : '',
           );
@@ -405,7 +414,7 @@
         );
       const help =
         d.blocked && d.phase !== 'design' && !d.merged
-          ? 'Send reply keeps progress. Continue work resumes this step. Request changes restarts implementation.'
+          ? 'Send instructions to change the implementation. Ask only leaves work paused. Retry repeats this step without new instructions.'
           : d.phase === 'eval' && !d.running
             ? 'Approval marks the PR ready and authorizes a squash merge after CI passes.'
             : '';
