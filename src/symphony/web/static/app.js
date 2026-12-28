@@ -363,8 +363,47 @@
     return data;
   }
 
+  const mirror = document.documentElement.hasAttribute('data-linear-snapshot');
+  const driverUrl = document.documentElement.dataset.driverUrl;
+  const localText = (en, ko) => window.i18n.lang === 'ko' ? ko : en;
+
+  function snapshotHeader(board) {
+    let panel = document.getElementById('snapshot-header');
+    if (!panel) {
+      panel = el('section', { id: 'snapshot-header' });
+      document.getElementById('view').before(panel);
+    }
+    const live = Object.entries(board.live);
+    const line = el('div', { class: 'snapshot-line' }, [
+      el('strong', null, board.board.name),
+      el('span', null, localText('Linear synced ', 'Linear 동기화 ') + timeAgo(new Date(board.board.synced_at * 1000).toISOString())),
+      el('span', null, localText('Read only', '읽기 전용')),
+    ]);
+    if (driverUrl && driverUrl.startsWith('https://')) line.appendChild(el('a', { href: driverUrl, target: '_blank', rel: 'noopener' }, localText('Open driver ↗', '드라이버 열기 ↗')));
+    const nodes = [line];
+    if (live.length) {
+      nodes.push(el('div', { class: 'snapshot-workers' }, live.map(([id, worker]) =>
+        el('a', { href: '#/inbox?id=' + encodeURIComponent(id), class: 'snapshot-worker' }, [
+          el('strong', null, id + ' · ' + worker.agent_kind + (worker.started_at ? ' · ' + localText('Started ', '시작 ') + timeAgo(worker.started_at) : '')),
+          el('span', null, worker.last_message || localText('Starting…', '시작 중…')),
+        ]))));
+    }
+    if (panel.textContent !== nodes.map(n => n.textContent).join('')) {
+      const focused = panel.contains(document.activeElement) && document.activeElement.href;
+      panel.replaceChildren(...nodes);
+      if (focused) Array.from(panel.querySelectorAll('a')).find(a => a.href === focused)?.focus({preventScroll:true});
+    }
+  }
+
   const api = {
-    getBoard: () => apiRequest('/board'),
+    getBoard: async () => {
+      const b = await apiRequest('/board');
+      if (mirror) {
+        if (!b.board.generated_at || Date.now() / 1000 - b.board.generated_at > 20) throw new Error('Stale feed');
+        snapshotHeader(b);
+      }
+      return b;
+    },
     getRequests: () => apiRequest('/requests'),
     getRequestSchedule: (kind, id) => {
       const params = new URLSearchParams({ kind, id });
@@ -374,7 +413,7 @@
     createOrAdoptProject: (payload) => apiRequest('/projects', { method: 'POST', body: JSON.stringify(payload) }),
     openProject: (id) => apiRequest(`/projects/${encodeURIComponent(id)}/open`, { method: 'POST', body: '{}' }),
     createIssue: (payload) => apiRequest('/issues', { method: 'POST', body: JSON.stringify(payload) }),
-    getIssue: (id) => apiRequest(`/issues/${encodeURIComponent(id)}`),
+    getIssue: (id) => mirror ? Promise.resolve(state.board.issues.find(i => i.identifier === id)) : apiRequest(`/issues/${encodeURIComponent(id)}`),
     patchIssue: (id, fields) => apiRequest(`/issues/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(fields) }),
     deleteIssue: (id) => apiRequest(`/issues/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     getWorkflow: () => apiRequest('/workflow'),
@@ -504,7 +543,7 @@
   const ROUTES = ['board', 'runs', 'stats', 'workflow', 'git', 'chat', 'preview', 'artifacts', 'settings'];
   // Inbox leads the sidebar, but an empty hash still lands on the Board, so
   // it joins the routable set here instead of becoming the ROUTES default.
-  const ALL_ROUTES = ['inbox', ...ROUTES];
+  const ALL_ROUTES = mirror ? ['inbox', 'board'] : ['inbox', ...ROUTES];
   let pmMount = null;
   let pmDirty = false;
 
@@ -1463,7 +1502,7 @@
 
   async function loadProjects() {
     try {
-      const data = await api.getProjects();
+      const data = mirror ? {projects: [], current: {name: 'Linear'}} : await api.getProjects();
       state.projects = data.projects || [];
       state.currentProject = data.current || null;
       renderProjectSwitcher();
@@ -1541,7 +1580,7 @@
   function currentRoute() {
     // `#/inbox?id=X` carries the Inbox selection; only the path names a route.
     const hash = location.hash.replace(/^#\/?/, '').split('?')[0];
-    if (!hash) return readStartPage();
+    if (!hash) return mirror ? 'board' : readStartPage();
     return ALL_ROUTES.includes(hash) ? hash : 'board';
   }
 
@@ -1968,7 +2007,7 @@
   }
 
   function buildBoardTopbar() {
-    const readOnly = Boolean(state.board && state.board.board.read_only);
+    const readOnly = mirror || Boolean(state.board && state.board.board.read_only);
     const hasTerminalColumns = Boolean(state.board && state.board.columns.some((c) => c.terminal));
     const search = el('input', {
       type: 'text',
@@ -1984,7 +2023,7 @@
         renderBoardSurface(document.getElementById('board-scroll'));
       },
     });
-    const rightControls = [buildBoardViewToggle()];
+    const rightControls = mirror ? [] : [buildBoardViewToggle()];
     if (state.boardView === 'lanes' && hasTerminalColumns) rightControls.push(buildBoardScopeToggle());
     if (!readOnly && state.boardView === 'lanes') {
       rightControls.push(el('button', {
@@ -1999,7 +2038,7 @@
       el('div', { class: 'topbar-left' }, state.boardView === 'lanes' ? [search] : []),
       el('div', { class: 'topbar-right' }, rightControls),
     ]);
-    if (!readOnly) return bar;
+    if (mirror || !readOnly) return bar;
     return el('div', { class: 'topbar-wrap' }, [el('div', { class: 'banner banner-info' }, t('board.readOnlyTracker')), bar]);
   }
 
@@ -2621,7 +2660,7 @@
       }
     } else {
       statusLine.appendChild(el('span', { class: 'live-dot' }));
-      statusLine.appendChild(el('span', null, t('issue.turnCount', { n: liveEntry.turn_count ?? 0 })));
+      if (!mirror) statusLine.appendChild(el('span', null, t('issue.turnCount', { n: liveEntry.turn_count ?? 0 })));
     }
     const totalTokens = liveEntry.tokens && liveEntry.tokens.total_tokens;
     if (totalTokens != null) statusLine.appendChild(el('span', null, t('issue.tokensShort', { n: formatCompactNumber(totalTokens) })));
@@ -2693,6 +2732,10 @@
   }
 
   async function openDrawer(identifier) {
+    if (mirror) {
+      location.hash = '#/inbox?id=' + encodeURIComponent(identifier);
+      return;
+    }
     closeAnyMenu();
     const backdrop = ensureDrawerScaffold();
     const drawer = document.getElementById('drawer-panel');
@@ -2811,7 +2854,7 @@
     const col = boardColumnFor(detail.state);
     const inReview = isHumanReviewColumn(col);
     if (!inReview && !isBlockedState(detail.state)) return null;
-    const readOnly = Boolean(state.board && state.board.board.read_only);
+    const readOnly = mirror || Boolean(state.board && state.board.board.read_only);
     const liveEntry = inboxLiveEntry(detail);
     const reason = el('div', { class: 'inbox-callout-body' }, el('p', null, inboxNextStep(detail, col, liveEntry)));
     const checks = el('div', { class: 'inbox-evidence', hidden: true });
@@ -3366,7 +3409,7 @@
   function renderInboxPage(container) {
     const hashId = inboxIdFromHash();
     if (hashId) state.inboxSelected = hashId;
-    const readOnly = Boolean(state.board && state.board.board.read_only);
+    const readOnly = mirror || Boolean(state.board && state.board.board.read_only);
 
     const count = el('span', { class: 'inbox-queue-count' });
     const filters = el('div', { class: 'inbox-filters', role: 'group', 'aria-label': t('inbox.filterLabel') });
@@ -3508,7 +3551,7 @@
     const agent = (liveEntry && liveEntry.agent_kind) || issue.agent_kind || issue.last_agent_kind;
     if (agent) sub.push(agent);
     if (liveEntry) {
-      sub.push(liveEntry.paused ? t('common.pausedBadge') : t('issue.turnCount', { n: liveEntry.turn_count ?? 0 }));
+      if (!mirror) sub.push(liveEntry.paused ? t('common.pausedBadge') : t('issue.turnCount', { n: liveEntry.turn_count ?? 0 }));
       const total = liveEntry.tokens && liveEntry.tokens.total_tokens;
       if (total != null) sub.push(t('issue.tokensShort', { n: formatCompactNumber(total) }));
     } else if (issue.attention && issue.attention.kind === 'blocked_dependency') {
@@ -3610,7 +3653,7 @@
     return JSON.stringify([
       issue.state, issue.title, issue.priority, issue.labels, issue.agent_kind, issue.request,
       issue.blocked_by, issue.attention, issue.updated_at,
-      Boolean(live), live ? live.status : null, live ? Boolean(live.paused) : null,
+      mirror ? issue.description : null, mirror && live ? live.last_message : null, Boolean(live), live ? live.status : null, live ? Boolean(live.paused) : null,
     ]);
   }
 
@@ -3682,7 +3725,7 @@
   }
 
   function buildInboxCanvasContent(detail) {
-    const readOnly = Boolean(state.board && state.board.board.read_only);
+    const readOnly = mirror || Boolean(state.board && state.board.board.read_only);
     const col = boardColumnFor(detail.state);
     const liveEntry = inboxLiveEntry(detail);
     const info = inboxClassify(detail, col, liveEntry);
@@ -3699,6 +3742,22 @@
         el('h1', { class: 'inbox-canvas-title' }, detail.title),
       ]),
     ];
+    if (mirror) {
+      const refs = [el('a', { class: 'btn btn-primary btn-sm', href: detail.url, target: '_blank', rel: 'noopener' }, localText('Open in Linear ↗', 'Linear에서 열기 ↗'))];
+      if (detail.request && state.board.issues.some(i => i.identifier === detail.request)) refs.push(el('a', { class: 'btn btn-sm', href: '#/inbox?id=' + encodeURIComponent(detail.request) }, detail.request));
+      nodes.push(el('div', { class: 'snapshot-line' }, refs));
+      if (detail.attention || liveEntry) nodes.push(el('p', {class: 'inbox-callout'}, liveEntry ? liveEntry.agent_kind + ' · ' + (liveEntry.last_message || '…') : detail.attention.label + ' ' + blockedByIds(detail).join(', ')));
+      const children = state.board.issues.filter(item => item.request === detail.identifier);
+      if (children.length) {
+        nodes.push(el('section', { class: 'snapshot-children' }, [
+          el('h2', null, localText('Child tickets', '하위 티켓')),
+          ...children.map(child => el('a', { href: '#/inbox?id=' + encodeURIComponent(child.identifier) },
+            child.identifier + ' · ' + child.title)),
+        ]));
+      }
+      nodes.push(el('div', {class: 'inbox-summary snapshot-copy'}, renderMarkdown(detail.description)));
+      return nodes;
+    }
     const { lead, hasMore } = splitDescriptionLead(detail.description);
     nodes.push(el('div', { class: 'inbox-summary' }, lead ? renderMarkdown(lead) : el('p', null, t('board.noDescription'))));
     const reason = el('div', { class: 'inbox-callout-body' }, el('p', null, inboxNextStep(detail, col, liveEntry)));
@@ -7299,11 +7358,17 @@
           }
         } else {
           updateDocumentTitle();
-          if (state.route === 'inbox') syncInboxWithBoard();
+          if (state.route === 'inbox') { if (mirror && firstLoad) renderRoute(); else syncInboxWithBoard(); }
         }
       }
     } catch (_err) {
       state.connected = false;
+      if (mirror) {
+        state.board = null;
+        const panel = document.getElementById('snapshot-header');
+        if (panel) panel.remove();
+        document.getElementById('view').replaceChildren(el('p', {class: 'banner'}, localText('Live feed unavailable. Retrying…', '연결이 끊어졌습니다. 다시 시도 중…')));
+      }
     } finally {
       updateConnectionIndicator();
       setTimeout(pollBoard, 5000);
@@ -7935,6 +8000,11 @@
     if (keysOpen) keysOpen.addEventListener('click', openKeysDialog);
     const cmdOpen = document.getElementById('cmd-open');
     if (cmdOpen) cmdOpen.addEventListener('click', openPalette);
+    if (mirror) {
+      document.querySelectorAll('[data-route],[data-mobile-route]').forEach(n => {
+        if (!ALL_ROUTES.includes(n.dataset.route || n.dataset.mobileRoute)) n.style.display = 'none';
+      });
+    }
     initMobileMoreDialog();
     syncNavShortcutBadges();
     initPalette();

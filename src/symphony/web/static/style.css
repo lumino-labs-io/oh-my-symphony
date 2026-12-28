@@ -4105,3 +4105,20 @@ dialog.modal-dialog.mobile-more-dialog { width: min(28rem, calc(100vw - 1rem)); 
     scroll-behavior: auto !important;
   }
 }
+
+/* Optional read-only Linear mirror. */
+[data-linear-snapshot] :is(.project-paths-disclosure,#manage-projects,#mobile-more-open,.nav-group:not(:has([data-route="board"]))) {display:none!important}
+[data-linear-snapshot] .mobile-tabbar {grid-template-columns:repeat(2,minmax(0,1fr))}
+#snapshot-header {padding:.65rem 1rem;border-bottom:1px solid var(--border);max-height:32vh;overflow:auto;flex:none}
+.snapshot-line {display:flex;align-items:center;gap:.45rem 1rem;flex-wrap:wrap;color:var(--text-secondary);font-size:.85rem}
+.snapshot-line strong {color:var(--text-primary)}
+#snapshot-header a {color:var(--accent)}
+#snapshot-header .snapshot-line a {margin-inline-start:auto}
+.snapshot-workers {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.7rem;margin-top:.5rem}
+.snapshot-worker {border:1px solid var(--border);border-radius:.65rem;padding:.65rem;text-decoration:none;overflow-wrap:anywhere;font-size:.875rem}
+.snapshot-worker span {display:block;margin-top:.25rem;color:var(--text-primary)}
+.snapshot-copy {overflow-wrap:anywhere}
+.snapshot-children {display:grid;gap:.55rem}
+.snapshot-children h2 {font-size:1rem;margin:0}
+.snapshot-children a {color:var(--accent);overflow-wrap:anywhere}
+.snapshot-children a:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
